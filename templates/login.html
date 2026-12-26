@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · 智能文本情感分析评论系统</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div class="auth-wrap">
+  <div class="auth-card">
+    <div class="auth-logo">💬</div>
+    <h3>智能文本情感分析评论系统</h3>
+    <div class="desc">评论文本 → 情感判定 → 可视化 → 分析报告</div>
+    <form id="loginForm">
+      <label class="fld"><span>用户名</span><input type="text" id="username" autocomplete="username" placeholder="请输入用户名" required></label>
+      <label class="fld"><span>密码</span><input type="password" id="password" autocomplete="current-password" placeholder="请输入密码" required></label>
+      <button class="btn btn-primary" style="width:100%;justify-content:center;padding:11px" type="submit">登 录</button>
+    </form>
+    <div style="text-align:center;margin-top:16px" class="small">
+      还没有账号？<a href="/register" style="color:var(--primary)">立即注册</a>
+    </div>
+    <div class="auth-tip">
+      默认管理员账号：<b class="mono">admin</b> / <b class="mono">123456</b><br>
+      系统在本机运行，全部数据保存在本地 SQLite，无需联网。
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+<script>
+document.getElementById('loginForm').addEventListener('submit', async function (e) {
+  e.preventDefault();
+  var btn = this.querySelector('button');
+  SR.loading(btn, true, '登录中…');
+  try {
+    var r = await SR.api('/login', { method: 'POST', json: {
+      username: document.getElementById('username').value,
+      password: document.getElementById('password').value
+    }});
+    location.href = r.redirect || '/';
+  } catch (err) {
+    SR.toast(err.message, 'err');
+    SR.loading(btn, false);
+  }
+});
+</script>
+</body>
+</html>
