@@ -1,0 +1,81 @@
+{% extends 'base.html' %}
+{% block title %}可视化看板{% endblock %}
+{% block crumb %}可视化看板{% endblock %}
+{% block crumb_sub %}情感占比 / 置信度分布 / 时间趋势 / 关键词词云{% endblock %}
+
+{% block content %}
+<div class="card mb">
+  <div class="card-b" style="padding:14px 20px">
+    <div class="row">
+      <b>数据概览</b>
+      <span class="small muted">样本 <b id="sTotal">{{ stats.total }}</b> 条</span>
+      <span class="small muted">平均置信度 <b id="sConf">{{ '%.1f'|format(stats.avg_confidence * 100) }}%</b></span>
+      <span class="small muted">平均正向分 <b>{{ stats.avg_score }}</b></span>
+      <span class="small muted">模型 {{ stats.model_version }}</span>
+      <span class="spacer"></span>
+      <button class="btn btn-sm" onclick="refresh()">🔄 刷新数据</button>
+      <a class="btn btn-sm btn-primary" href="/history">导出报告</a>
+    </div>
+  </div>
+</div>
+
+<div class="grid grid-2 mb">
+  <div class="card"><div class="card-h"><h5>情感倾向占比</h5><span class="sub">正面 / 中性 / 负面</span></div>
+    <div class="card-b"><div id="chartPie" class="chart"></div></div></div>
+  <div class="card"><div class="card-h"><h5>置信度分布</h5><span class="sub">衡量判定结果可靠程度</span></div>
+    <div class="card-b"><div id="chartConf" class="chart"></div></div></div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card"><div class="card-h"><h5>按日期情感趋势</h5><span class="sub">最近 7 个有数据的日期</span></div>
+    <div class="card-b"><div id="chartTrend" class="chart"></div></div></div>
+  <div class="card"><div class="card-h"><h5>高频关键词词云</h5><span class="sub">字号随出现次数增大</span></div>
+    <div class="card-b"><div id="chartCloud" class="chart"></div></div></div>
+</div>
+
+<div class="card mt">
+  <div class="card-h"><h5>关键词 Top-10 明细</h5><span class="sub">可用于报告「结果分析」章节</span></div>
+  <div class="card-b" style="padding:0"><div id="kwTable"></div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if has_echarts %}<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>{% endif %}
+<script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+<script>
+var S = {{ stats | tojson }};
+
+function draw(s) {
+  SRCharts.pie('chartPie', ['正面', '中性', '负面'].map(function (k) {
+    return { name: k, value: s.counts[k] || 0 };
+  }));
+  SRCharts.bar('chartConf', (s.conf_bins || []).map(function (x) { return x.label; }),
+    (s.conf_bins || []).map(function (x) { return x.count; }), '#4b63d2');
+  SRCharts.line('chartTrend', (s.trend || []).map(function (x) { return x.date; }), [
+    { name: '正面', data: (s.trend || []).map(function (x) { return x.positive; }), color: '#2f9e6e' },
+    { name: '中性', data: (s.trend || []).map(function (x) { return x.neutral; }), color: '#e9a23b' },
+    { name: '负面', data: (s.trend || []).map(function (x) { return x.negative; }), color: '#e05a52' }
+  ]);
+  SRCharts.cloud('chartCloud', s.top_keywords || []);
+  document.getElementById('sTotal').textContent = s.total;
+  document.getElementById('sConf').textContent = (s.avg_confidence * 100).toFixed(1) + '%';
+
+  var t = s.top_keywords || [];
+  var html = '<table class="tbl"><thead><tr><th>排名</th><th>关键词</th><th>出现次数</th><th>平均 TF-IDF 权重</th></tr></thead><tbody>';
+  if (!t.length) { html += '<tr><td colspan="4" class="muted small" style="padding:18px">暂无关键词数据</td></tr>'; }
+  t.slice(0, 10).forEach(function (x, i) {
+    html += '<tr><td>' + (i + 1) + '</td><td><b>' + SR.esc(x.word) + '</b></td><td>' + x.count + '</td><td>' + x.avg_weight + '</td></tr>';
+  });
+  document.getElementById('kwTable').innerHTML = html + '</tbody></table>';
+}
+
+async function refresh() {
+  try {
+    var r = await SR.api('/api/stats');
+    S = r.data; draw(S);
+    SR.toast('数据已刷新', 'ok');
+  } catch (e) { SR.toast(e.message, 'err'); }
+}
+draw(S);
+</script>
+{% endblock %}
