@@ -1,0 +1,83 @@
+{% extends 'base.html' %}
+{% block title %}首页概览{% endblock %}
+{% block crumb %}首页概览{% endblock %}
+{% block crumb_sub %}系统运行状态与最近分析结果{% endblock %}
+
+{% block content %}
+<div class="grid grid-4 mb">
+  <div class="card stat pri"><div class="label">已分析评论总数</div><div class="value">{{ stats.total }}</div><div class="foot">全部结果已持久化到 SQLite</div></div>
+  <div class="card stat pos"><div class="label">正面评论</div><div class="value">{{ stats.counts['正面'] }}</div><div class="foot">占比 {{ '%.1f'|format(stats.counts['正面'] * 100.0 / stats.total if stats.total else 0) }}%</div></div>
+  <div class="card stat neu"><div class="label">中性评论</div><div class="value">{{ stats.counts['中性'] }}</div><div class="foot">占比 {{ '%.1f'|format(stats.counts['中性'] * 100.0 / stats.total if stats.total else 0) }}%</div></div>
+  <div class="card stat neg"><div class="label">负面评论</div><div class="value">{{ stats.counts['负面'] }}</div><div class="foot">占比 {{ '%.1f'|format(stats.counts['负面'] * 100.0 / stats.total if stats.total else 0) }}%</div></div>
+</div>
+
+<div class="grid grid-2 mb">
+  <div class="card">
+    <div class="card-h"><h5>快速开始</h5><span class="sub">四步完成一次完整分析</span></div>
+    <div class="card-b">
+      <div class="row" style="gap:10px">
+        <a class="btn btn-primary" href="/analyze">① 输入单条评论</a>
+        <a class="btn" href="/batch">② 批量导入 CSV</a>
+        <a class="btn" href="/dashboard">③ 查看可视化图表</a>
+        <a class="btn" href="/history">④ 导出分析报告</a>
+      </div>
+      <p class="muted small mt" style="line-height:1.9;margin-bottom:0">
+        系统采用 <b>SnowNLP 情感模型 + 自定义情感词典</b> 双通道融合，引入否定词与程度副词规则，
+        输出正面 / 中性 / 负面三分类、置信度与三分类概率；关键词由 <b>jieba TF-IDF</b> 提取。
+        所有计算在本地完成，断网也能正常演示。
+      </p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h5>运行环境</h5><span class="sub">无需联网</span></div>
+    <div class="card-b">
+      <table class="tbl">
+        <tr><td class="muted">推理引擎</td><td><b>{{ engine.version }}</b></td></tr>
+        <tr><td class="muted">jieba / SnowNLP</td><td>{{ '已加载' if engine.jieba else '缺失（降级）' }} / {{ '已加载' if engine.snownlp else '缺失（降级）' }}</td></tr>
+        <tr><td class="muted">融合权重</td><td>SnowNLP {{ engine.weights.snownlp }} ｜ 词典 {{ engine.weights.lexicon }}</td></tr>
+        <tr><td class="muted">判定阈值</td><td>正面 ≥ {{ engine.thresholds.positive }} ｜ 负面 ≤ {{ engine.thresholds.negative }}</td></tr>
+        <tr><td class="muted">平均置信度</td><td><b>{{ '%.1f'|format(stats.avg_confidence * 100) }}%</b></td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <div class="card-h"><h5>最近分析结果</h5><a class="btn btn-sm" href="/history">查看全部</a></div>
+    <div class="card-b" style="padding:0">
+      {% if stats.recent %}
+      <table class="tbl">
+        <thead><tr><th>评论内容</th><th>倾向</th><th>置信度</th></tr></thead>
+        <tbody>
+        {% for r in stats.recent %}
+          <tr><td class="clip">{{ r.content }}</td><td><span class="badge {{ r.sentiment }}">{{ r.sentiment }}</span></td><td>{{ '%.1f'|format(r.confidence * 100) }}%</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="muted small" style="padding:20px">暂无数据，先去 <a href="/analyze" style="color:var(--primary)">分析一条评论</a> 吧。</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h5>最近分析批次</h5><a class="btn btn-sm" href="/batch">新建批次</a></div>
+    <div class="card-b" style="padding:0">
+      {% if batches %}
+      <table class="tbl">
+        <thead><tr><th>批次名称</th><th>条数</th><th>正/中/负</th><th>时间</th></tr></thead>
+        <tbody>
+        {% for b in batches %}
+          <tr><td>{{ b.batch_name }}</td><td>{{ b.total }}</td><td>{{ b.positive }} / {{ b.neutral }} / {{ b.negative }}</td><td class="small muted">{{ b.created_at }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="muted small" style="padding:20px">暂无批次记录。</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
