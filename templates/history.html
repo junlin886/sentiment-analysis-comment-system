@@ -1,0 +1,85 @@
+{% extends 'base.html' %}
+{% block title %}历史记录与导出{% endblock %}
+{% block crumb %}历史记录与导出{% endblock %}
+{% block crumb_sub %}查询历史结果，导出 CSV 明细与分析报告{% endblock %}
+
+{% block content %}
+<div class="card mb">
+  <div class="card-b" style="padding:16px 20px">
+    <div class="row">
+      <select id="sentiment" style="width:150px">
+        <option value="">全部倾向</option><option>正面</option><option>中性</option><option>负面</option>
+      </select>
+      <input type="text" id="keyword" placeholder="按关键词或内容搜索" style="width:220px">
+      <select id="limit" style="width:130px">
+        <option value="50">显示 50 条</option><option value="100" selected>显示 100 条</option>
+        <option value="300">显示 300 条</option><option value="1000">显示 1000 条</option>
+      </select>
+      <button class="btn btn-primary" onclick="load()">查询</button>
+      <span class="spacer"></span>
+      <button class="btn" onclick="exp('csv')">⬇ 导出 CSV 明细</button>
+      <button class="btn" onclick="exp('docx')">⬇ Word 分析报告</button>
+      <button class="btn" onclick="exp('html')">⬇ HTML 图表报告</button>
+    </div>
+  </div>
+</div>
+
+<div class="grid grid-4 mb">
+  <div class="card stat pri"><div class="label">库内结果总数</div><div class="value" id="totalAll">{{ stats.total }}</div><div class="foot">SQLite 持久化</div></div>
+  <div class="card stat pos"><div class="label">正面</div><div class="value">{{ stats.counts['正面'] }}</div><div class="foot">好评倾向</div></div>
+  <div class="card stat neu"><div class="label">中性</div><div class="value">{{ stats.counts['中性'] }}</div><div class="foot">客观陈述</div></div>
+  <div class="card stat neg"><div class="label">负面</div><div class="value">{{ stats.counts['负面'] }}</div><div class="foot">差评倾向</div></div>
+</div>
+
+<div class="card">
+  <div class="card-h"><h5>分析明细</h5><span class="sub" id="countHint">加载中…</span></div>
+  <div class="card-b" style="padding:0;overflow:auto"><div id="table"><p class="muted small" style="padding:18px">加载中…</p></div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function queryString() {
+  return 'sentiment=' + encodeURIComponent(document.getElementById('sentiment').value) +
+    '&keyword=' + encodeURIComponent(document.getElementById('keyword').value.trim()) +
+    '&limit=' + document.getElementById('limit').value;
+}
+
+function exp(fmt) {
+  var base = '?sentiment=' + encodeURIComponent(document.getElementById('sentiment').value) +
+             '&keyword=' + encodeURIComponent(document.getElementById('keyword').value.trim());
+  var url = (fmt === 'csv') ? ('/api/export/csv' + base)
+                            : ('/api/export/report' + base + '&format=' + fmt);
+  SR.download(url);
+  SR.toast('正在生成 ' + fmt.toUpperCase() + ' 文件，请稍候…', 'ok');
+}
+
+async function load() {
+  var box = document.getElementById('table');
+  box.innerHTML = '<p class="muted small" style="padding:18px">加载中…</p>';
+  try {
+    var r = await SR.api('/api/comments?' + queryString());
+    var rows = r.data || [];
+    document.getElementById('countHint').textContent = '当前显示 ' + rows.length + ' 条 / 库内共 ' + r.total + ' 条';
+    document.getElementById('totalAll').textContent = r.total;
+    if (!rows.length) { box.innerHTML = '<p class="muted small" style="padding:18px">没有匹配的记录</p>'; return; }
+    var html = '<table class="tbl"><thead><tr><th>#</th><th>评论内容</th><th>倾向</th><th>正向分</th><th>置信度</th><th>关键词</th><th>来源</th><th>时间</th>{% if current_user.role == "admin" %}<th>操作</th>{% endif %}</tr></thead><tbody>';
+    rows.forEach(function (x, i) {
+      html += '<tr><td>' + (i + 1) + '</td><td class="clip" title="' + SR.esc(x.content) + '">' + SR.esc(SR.trim(x.content, 60)) +
+        '</td><td>' + SR.badge(x.sentiment) + '</td><td>' + Number(x.score).toFixed(3) + '</td><td>' + SR.pct(x.confidence) +
+        '</td><td class="small muted clip" style="max-width:180px">' + SR.esc(x.keywords || '') +
+        '</td><td class="small muted">' + SR.esc(x.source) + '</td><td class="small muted">' + SR.esc(x.created_at) + '</td>' +
+        '{% if current_user.role == "admin" %}<td><button class="btn btn-sm btn-danger" onclick="del(' + x.comment_id + ')">删除</button></td>{% endif %}</tr>';
+    });
+    box.innerHTML = html + '</tbody></table>';
+  } catch (e) { box.innerHTML = '<p class="muted small" style="padding:18px">' + SR.esc(e.message) + '</p>'; }
+}
+
+async function del(id) {
+  if (!confirm('确定删除这条评论及其分析结果吗？')) { return; }
+  try { await SR.api('/api/comment/' + id, { method: 'DELETE' }); SR.toast('已删除', 'ok'); load(); }
+  catch (e) { SR.toast(e.message, 'err'); }
+}
+load();
+</script>
+{% endblock %}
