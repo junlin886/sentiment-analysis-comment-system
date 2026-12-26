@@ -1,0 +1,153 @@
+{% extends 'base.html' %}
+{% block title %}后台管理{% endblock %}
+{% block crumb %}后台管理{% endblock %}
+{% block crumb_sub %}用户管理 / 情感词典维护 / 系统状态{% endblock %}
+
+{% block content %}
+<div class="grid grid-4 mb" id="overview"><p class="muted small">加载中…</p></div>
+
+<div class="grid grid-2 mb">
+  <div class="card">
+    <div class="card-h"><h5>用户管理</h5><span class="sub">新增、停用、删除账号</span></div>
+    <div class="card-b" style="padding:0"><div id="users"><p class="muted small" style="padding:18px">加载中…</p></div></div>
+    <div class="card-b" style="border-top:1px solid var(--border)">
+      <div class="row">
+        <input type="text" id="newUser" placeholder="用户名" style="width:140px">
+        <input type="password" id="newPwd" placeholder="密码（≥6位）" style="width:160px">
+        <select id="newRole" style="width:110px"><option value="user">普通用户</option><option value="admin">管理员</option></select>
+        <button class="btn btn-primary btn-sm" onclick="addUser()">新增用户</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h5>情感词典维护</h5><span class="sub">新增后立即参与判定</span></div>
+    <div class="card-b" style="padding:0;max-height:300px;overflow:auto"><div id="lexicon"><p class="muted small" style="padding:18px">加载中…</p></div></div>
+    <div class="card-b" style="border-top:1px solid var(--border)">
+      <div class="row">
+        <input type="text" id="newWord" placeholder="词语，如：绝绝子" style="width:150px">
+        <select id="newPolarity" style="width:110px"><option value="1">正面</option><option value="-1">负面</option></select>
+        <input type="number" id="newWeight" value="1.2" min="0.1" max="3" step="0.1" style="width:90px">
+        <button class="btn btn-primary btn-sm" onclick="addWord()">添加</button>
+      </div>
+      <p class="small muted mt" style="margin-bottom:0">提示：否定词与程度副词规则在 <span class="mono">analyzer.py</span> 中，词典用于补充行业专有评价词。</p>
+    </div>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <div class="card-h"><h5>推理引擎状态</h5><span class="sub">运行时检测</span></div>
+    <div class="card-b"><div id="engineInfo"></div></div>
+  </div>
+  <div class="card">
+    <div class="card-h"><h5>数据维护</h5><span class="sub">谨慎操作</span></div>
+    <div class="card-b">
+      <p class="small muted" style="line-height:1.9">清空所有评论、分析结果、关键词与批次记录（<b>保留用户账号和情感词典</b>）。用于答辩前恢复干净状态，操作不可撤销。</p>
+      <button class="btn btn-danger btn-sm" onclick="clearData()">清空分析数据</button>
+      <span class="small muted" style="margin-left:10px">数据库路径见左侧引擎状态</span>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadOverview() {
+  try {
+    var r = await SR.api('/api/admin/overview');
+    var t = r.data.tables, e = r.data.engine;
+    var names = { users: '用户数', comments: '评论数', results: '分析结果', keywords: '关键词', reports: '分析批次', sentiment_lexicon: '自定义词典' };
+    document.getElementById('overview').innerHTML = Object.keys(names).map(function (k) {
+      return '<div class="card stat pri"><div class="label">' + names[k] + '</div><div class="value">' + t[k] + '</div></div>';
+    }).join('');
+    document.getElementById('engineInfo').innerHTML =
+      '<table class="tbl"><tr><td class="muted">模型版本</td><td><b>' + e.version + '</b></td></tr>' +
+      '<tr><td class="muted">jieba / SnowNLP</td><td>' + (e.jieba ? '已加载' : '未加载') + ' / ' + (e.snownlp ? '已加载' : '未加载') + '</td></tr>' +
+      '<tr><td class="muted">融合权重</td><td>' + e.weights.snownlp + ' / ' + e.weights.lexicon + '</td></tr>' +
+      '<tr><td class="muted">判定阈值</td><td>≥ ' + e.thresholds.positive + ' 正面 ｜ ≤ ' + e.thresholds.negative + ' 负面</td></tr>' +
+      '<tr><td class="muted">数据库文件</td><td class="small mono">' + SR.esc(r.data.database_path) + '</td></tr></table>';
+  } catch (e) { SR.toast(e.message, 'err'); }
+}
+
+async function loadUsers() {
+  try {
+    var r = await SR.api('/api/admin/users');
+    var html = '<table class="tbl"><thead><tr><th>ID</th><th>用户名</th><th>角色</th><th>状态</th><th>注册时间</th><th>操作</th></tr></thead><tbody>';
+    (r.data || []).forEach(function (u) {
+      html += '<tr><td>' + u.id + '</td><td><b>' + SR.esc(u.username) + '</b></td><td>' +
+        (u.role === 'admin' ? '管理员' : '普通用户') + '</td><td>' +
+        (u.status ? '<span class="badge 正面">启用</span>' : '<span class="badge 负面">停用</span>') +
+        '</td><td class="small muted">' + SR.esc(u.created_at) + '</td><td>' +
+        '<button class="btn btn-sm" onclick="toggleUser(' + u.id + ',' + (u.status ? 0 : 1) + ')">' + (u.status ? '停用' : '启用') + '</button> ' +
+        '<button class="btn btn-sm btn-danger" onclick="delUser(' + u.id + ')">删除</button></td></tr>';
+    });
+    document.getElementById('users').innerHTML = html + '</tbody></table>';
+  } catch (e) { SR.toast(e.message, 'err'); }
+}
+
+async function addUser() {
+  try {
+    await SR.api('/api/admin/users', { method: 'POST', json: {
+      username: document.getElementById('newUser').value,
+      password: document.getElementById('newPwd').value,
+      role: document.getElementById('newRole').value
+    }});
+    SR.toast('用户已创建', 'ok'); document.getElementById('newUser').value = ''; document.getElementById('newPwd').value = '';
+    loadUsers(); loadOverview();
+  } catch (e) { SR.toast(e.message, 'err'); }
+}
+
+async function toggleUser(id, status) {
+  try { await SR.api('/api/admin/user/' + id, { method: 'POST', json: { status: status } }); loadUsers(); }
+  catch (e) { SR.toast(e.message, 'err'); }
+}
+
+async function delUser(id) {
+  if (!confirm('确定删除该用户？')) { return; }
+  try { await SR.api('/api/admin/user/' + id, { method: 'DELETE' }); SR.toast('已删除', 'ok'); loadUsers(); loadOverview(); }
+  catch (e) { SR.toast(e.message, 'err'); }
+}
+
+async function loadLexicon() {
+  try {
+    var r = await SR.api('/api/admin/lexicon');
+    var html = '<table class="tbl"><thead><tr><th>词语</th><th>倾向</th><th>权重</th><th>来源</th><th>操作</th></tr></thead><tbody>';
+    (r.data || []).forEach(function (w) {
+      html += '<tr><td><b>' + SR.esc(w.word) + '</b></td><td>' + SR.badge(w.polarity === 1 ? '正面' : '负面') +
+        '</td><td>' + w.weight + '</td><td class="small muted">' + SR.esc(w.source) + '</td>' +
+        '<td><button class="btn btn-sm btn-danger" onclick="delWord(' + w.id + ')">删除</button></td></tr>';
+    });
+    document.getElementById('lexicon').innerHTML = html + '</tbody></table>';
+  } catch (e) { SR.toast(e.message, 'err'); }
+}
+
+async function addWord() {
+  try {
+    await SR.api('/api/admin/lexicon', { method: 'POST', json: {
+      word: document.getElementById('newWord').value,
+      polarity: document.getElementById('newPolarity').value,
+      weight: document.getElementById('newWeight').value
+    }});
+    SR.toast('词典已更新，后续分析立即生效', 'ok');
+    document.getElementById('newWord').value = ''; loadLexicon(); loadOverview();
+  } catch (e) { SR.toast(e.message, 'err'); }
+}
+
+async function delWord(id) {
+  if (!confirm('删除该自定义词语？')) { return; }
+  try { await SR.api('/api/admin/lexicon/' + id, { method: 'DELETE' }); loadLexicon(); loadOverview(); }
+  catch (e) { SR.toast(e.message, 'err'); }
+}
+
+async function clearData() {
+  if (!confirm('将清空全部评论与分析结果，且不可恢复。确定继续吗？')) { return; }
+  try {
+    var r = await SR.api('/api/admin/clear-data', { method: 'POST', json: {} });
+    SR.toast(r.message || '已清空', 'ok'); loadOverview();
+  } catch (e) { SR.toast(e.message, 'err'); }
+}
+
+loadOverview(); loadUsers(); loadLexicon();
+</script>
+{% endblock %}
