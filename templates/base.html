@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ project_name }}{% endblock %} · {{ project_name }}</title>
+{% if has_bootstrap %}
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+{% endif %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">💬</div>
+      <div><b>情感分析评论系统</b><small>Sentiment Review System</small></div>
+    </div>
+
+    <div class="nav-group">分析工作台</div>
+    <a class="nav-link {% if request.path == '/' %}active{% endif %}" href="/"><span class="ico">🏠</span><span>首页概览</span></a>
+    <a class="nav-link {% if request.path == '/analyze' %}active{% endif %}" href="/analyze"><span class="ico">✍️</span><span>单条评论分析</span></a>
+    <a class="nav-link {% if request.path == '/batch' %}active{% endif %}" href="/batch"><span class="ico">📥</span><span>批量导入分析</span></a>
+
+    <div class="nav-group">结果与报告</div>
+    <a class="nav-link {% if request.path == '/dashboard' %}active{% endif %}" href="/dashboard"><span class="ico">📊</span><span>可视化看板</span></a>
+    <a class="nav-link {% if request.path == '/history' %}active{% endif %}" href="/history"><span class="ico">🗂️</span><span>历史记录与导出</span></a>
+    {% if current_user.role == 'admin' %}
+    <div class="nav-group">系统</div>
+    <a class="nav-link {% if request.path == '/admin' %}active{% endif %}" href="/admin"><span class="ico">⚙️</span><span>后台管理</span></a>
+    {% endif %}
+
+    <div class="sidebar-foot">Python 3.8 · Flask · SQLite<br>本地离线运行 / 无需联网</div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb">{% block crumb %}首页概览{% endblock %}<small>{% block crumb_sub %}智能文本情感分析评论系统{% endblock %}</small></div>
+      <div class="user-chip">
+        <span>{{ current_user.username }}{% if current_user.role == 'admin' %}（管理员）{% endif %}</span>
+        <div class="avatar">{{ current_user.username[:1]|upper }}</div>
+        <a class="btn btn-sm btn-ghost" href="/logout">退出</a>
+      </div>
+    </header>
+    <div class="content">
+      {% block content %}{% endblock %}
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+{% if has_bootstrap %}
+<script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
+{% endif %}
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
