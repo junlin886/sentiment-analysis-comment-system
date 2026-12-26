@@ -1,0 +1,10 @@
+# 智能文本情感分析评论系统 · Python 3.8 依赖（版本已锁定，勿用 pip install -U）
+# 安装：python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
+# 说明：sqlite3 为 Python 标准库自带，无需安装
+Flask==3.0.0
+jieba==0.42.1
+snownlp==0.12.3
+pandas==2.0.3
+numpy==1.23.5
+python-docx==1.1.2
+openpyxl==3.1.5
