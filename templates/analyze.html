@@ -1,0 +1,136 @@
+{% extends 'base.html' %}
+{% block title %}单条评论分析{% endblock %}
+{% block crumb %}单条评论分析{% endblock %}
+{% block crumb_sub %}输入文本，实时返回情感倾向、置信度与关键词{% endblock %}
+
+{% block content %}
+<div class="grid grid-2">
+  <div class="card">
+    <div class="card-h"><h5>输入评论文本</h5><span class="sub">支持中文、英文、表情符号</span></div>
+    <div class="card-b">
+      <label class="fld"><span>评论内容（最多 {{ 2000 }} 字）</span>
+        <textarea id="text" placeholder="例如：这家店的服务态度真的很好，菜品也很新鲜，下次还会再来！"></textarea>
+      </label>
+      <div class="row mb">
+        <span class="small muted" id="counter">0 / 2000 字</span>
+        <span class="spacer"></span>
+        <button class="btn btn-sm" onclick="fill(0)">好评示例</button>
+        <button class="btn btn-sm" onclick="fill(1)">差评示例</button>
+        <button class="btn btn-sm" onclick="fill(2)">中性示例</button>
+      </div>
+      <label class="fld"><span>数据来源（可选，写入数据库）</span><input type="text" id="source" value="单条输入" placeholder="如：商品评论 / 外卖评价 / 影评"></label>
+      <div class="row">
+        <button class="btn btn-primary" id="runBtn" onclick="run()">开始分析</button>
+        <button class="btn" onclick="document.getElementById('text').value='';updateCounter()">清空</button>
+        <span class="small muted">每次分析结果都会自动保存到数据库</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="resultCard">
+    <div class="card-h"><h5>分析结果</h5><span class="sub" id="modelTag">等待输入</span></div>
+    <div class="card-b" id="resultBody">
+      <p class="muted small" style="text-align:center;padding:60px 0">
+        在左侧输入一条评论，点击「开始分析」<br>结果会显示在这里
+      </p>
+    </div>
+  </div>
+</div>
+
+<div class="card mt">
+  <div class="card-h"><h5>最近分析记录</h5><a class="btn btn-sm" href="/history">查看全部并导出</a></div>
+  <div class="card-b" style="padding:0"><div id="recent"><p class="muted small" style="padding:18px">加载中…</p></div></div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+var SAMPLES = [
+  '这家店的服务态度真的很好，菜品也很新鲜，下次还会再来！👍',
+  '太差了，等了一个小时才上菜，服务员态度恶劣，再也不来了 😡',
+  '今天下午三点下单，四点到货，包装是白色纸盒，说明书共 12 页。'
+];
+function fill(i) { document.getElementById('text').value = SAMPLES[i]; updateCounter(); }
+function updateCounter() {
+  document.getElementById('counter').textContent = document.getElementById('text').value.length + ' / 2000 字';
+}
+document.getElementById('text').addEventListener('input', updateCounter);
+
+function pbar(name, value, color) {
+  return '<div style="margin-bottom:10px"><div class="row small" style="justify-content:space-between;margin-bottom:4px">' +
+    '<span>' + name + '</span><b>' + (value * 100).toFixed(1) + '%</b></div>' +
+    '<div class="progress"><i style="width:' + (value * 100).toFixed(1) + '%;background:' + color + '"></i></div></div>';
+}
+
+function render(d) {
+  var color = SR.color(d.sentiment);
+  document.getElementById('modelTag').textContent = d.model_version;
+  var kw = (d.keywords || []).map(function (p) {
+    return '<span class="chip">' + SR.esc(p[0]) + ' <b>' + p[1].toFixed(2) + '</b></span>';
+  }).join('') || '<span class="muted small">未提取到关键词</span>';
+  var det = d.detail || {};
+  var hits = (det.lexicon_hits || []).map(function (h) {
+    return h.word + '(' + (h.value > 0 ? '+' : '') + h.value + (h.negated ? ',否定' : '') + ')';
+  }).join('、') || '无';
+  var html =
+    '<div class="result-hero mb">' +
+      '<div class="ring" style="background:' + color + '">' + d.sentiment + '</div>' +
+      '<div><div class="small muted">正向分 ' + d.score.toFixed(4) + ' ｜ 判定阈值 ≥0.62 / ≤0.38</div>' +
+      '<div class="big-label" style="color:' + color + '">' + d.sentiment + '</div>' +
+      '<div class="small muted">置信度 <b>' + (d.confidence * 100).toFixed(1) + '%</b></div></div>' +
+    '</div>' +
+    '<div class="mb"><div class="progress"><i style="width:' + (d.confidence * 100).toFixed(1) + '%;background:' + color + '"></i></div></div>' +
+    '<h6 style="font-size:13px;font-weight:700;margin:18px 0 10px">三分类概率分布</h6>' +
+    pbar('正面', d.prob_positive, '#2f9e6e') +
+    pbar('中性', d.prob_neutral, '#e9a23b') +
+    pbar('负面', d.prob_negative, '#e05a52') +
+    '<h6 style="font-size:13px;font-weight:700;margin:18px 0 8px">Top-10 关键词（jieba TF-IDF）</h6>' +
+    '<div>' + kw + '</div>' +
+    '<details class="mt"><summary class="small muted" style="cursor:pointer">查看算法计算明细（可用于报告第五章）</summary>' +
+      '<div class="small mt" style="background:#fafbff;border-radius:9px;padding:12px;line-height:1.9">' +
+      '融合通道：' + SR.esc(det.channel) + '<br>' +
+      'SnowNLP 正向分：' + (det.snownlp_score === null ? '未加载' : det.snownlp_score) + '<br>' +
+      '词典正向分：' + det.lexicon_score + '<br>' +
+      '命中情感词：' + SR.esc(hits) + '<br>' +
+      'jieba 可用：' + det.has_jieba + ' ｜ SnowNLP 可用：' + det.has_snownlp + '<br>' +
+      '记录编号：#' + d.comment_id + ' ｜ 分析时间：' + SR.esc(d.created_at) +
+      '</div></details>' +
+    '<div class="mt small muted" style="border-top:1px solid var(--border);padding-top:12px">原始文本：' + SR.esc(SR.trim(d.text, 160)) + '</div>';
+  document.getElementById('resultBody').innerHTML = html;
+}
+
+async function run() {
+  var text = document.getElementById('text').value.trim();
+  if (!text) { SR.toast('请输入评论内容', 'err'); return; }
+  var btn = document.getElementById('runBtn');
+  SR.loading(btn, true, '分析中…');
+  try {
+    var r = await SR.api('/api/analyze', { method: 'POST', json: {
+      text: text, source: document.getElementById('source').value || '单条输入'
+    }});
+    render(r.data);
+    SR.toast('分析完成：' + r.data.sentiment + '（置信度 ' + (r.data.confidence * 100).toFixed(1) + '%）', 'ok');
+    loadRecent();
+  } catch (e) { SR.toast(e.message, 'err'); }
+  finally { SR.loading(btn, false); }
+}
+
+async function loadRecent() {
+  try {
+    var r = await SR.api('/api/comments?limit=6');
+    var rows = r.data || [];
+    if (!rows.length) { document.getElementById('recent').innerHTML = '<p class="muted small" style="padding:18px">暂无记录</p>'; return; }
+    var html = '<table class="tbl"><thead><tr><th>评论内容</th><th>倾向</th><th>置信度</th><th>来源</th><th>时间</th></tr></thead><tbody>';
+    rows.forEach(function (x) {
+      html += '<tr><td class="clip">' + SR.esc(x.content) + '</td><td>' + SR.badge(x.sentiment) +
+        '</td><td>' + SR.pct(x.confidence) + '</td><td class="small muted">' + SR.esc(x.source) +
+        '</td><td class="small muted">' + SR.esc(x.created_at) + '</td></tr>';
+    });
+    document.getElementById('recent').innerHTML = html + '</tbody></table>';
+  } catch (e) { document.getElementById('recent').innerHTML = '<p class="muted small" style="padding:18px">' + SR.esc(e.message) + '</p>'; }
+}
+loadRecent();
+updateCounter();
+</script>
+{% endblock %}
