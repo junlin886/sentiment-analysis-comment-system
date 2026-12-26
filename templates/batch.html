@@ -1,0 +1,152 @@
+{% extends 'base.html' %}
+{% block title %}批量导入分析{% endblock %}
+{% block crumb %}批量导入分析{% endblock %}
+{% block crumb_sub %}一次导入多条评论，自动汇总并生成批次报告{% endblock %}
+
+{% block content %}
+<div class="grid grid-2">
+  <div class="card">
+    <div class="card-h"><h5>方式一：上传文件</h5><span class="sub">CSV / TXT / XLSX</span></div>
+    <div class="card-b">
+      <div class="drop" id="drop">
+        <div class="big">📥</div>
+        <div style="margin:10px 0 4px"><b>点击选择文件，或拖拽到此处</b></div>
+        <div class="small muted" id="fileName">支持 .csv / .txt / .xlsx，单次最多 1000 条</div>
+        <input type="file" id="file" accept=".csv,.txt,.xlsx,.xls" style="display:none">
+      </div>
+      <label class="fld mt"><span>批次名称（可选）</span><input type="text" id="batchName" placeholder="例如：11月商品评论样本"></label>
+      <div class="row">
+        <button class="btn btn-primary" id="uploadBtn" onclick="submitUpload()">上传并分析</button>
+        <a class="btn btn-sm" href="/sample.csv">下载示例 CSV</a>
+      </div>
+      <p class="small muted mt" style="line-height:1.8;margin-bottom:0">
+        CSV 需含 <b class="mono">content</b> 列（也识别「评论 / 评论内容 / 文本 / text」表头）；
+        无表头时取第一列。TXT 每行一条。Excel 取第一个工作表。
+      </p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><h5>方式二：直接粘贴</h5><span class="sub">每行一条评论</span></div>
+    <div class="card-b">
+      <label class="fld"><span>评论文本列表</span><textarea id="paste" style="min-height:186px" placeholder="质量很好，物流也快，推荐&#10;太差了，等了很久还发错货&#10;今天下单，明天到货，包装是纸盒"></textarea></label>
+      <label class="fld"><span>批次名称（可选）</span><input type="text" id="pasteName" placeholder="例如：课堂演示数据"></label>
+      <button class="btn btn-primary" id="pasteBtn" onclick="submitPaste()">批量分析</button>
+    </div>
+  </div>
+</div>
+
+<div class="card mt" id="progressCard" style="display:none">
+  <div class="card-b">
+    <div class="row small mb"><span id="progressText">正在解析并分析评论…</span><span class="spacer"></span><span id="progressPct">0%</span></div>
+    <div class="progress"><i id="progressBar" style="width:0%"></i></div>
+  </div>
+</div>
+
+<div class="card mt" id="summaryCard" style="display:none">
+  <div class="card-h"><h5>批次分析结果</h5><span class="sub" id="summarySub"></span></div>
+  <div class="card-b">
+    <div class="grid grid-4 mb" id="summaryStats"></div>
+    <a class="btn btn-sm" href="/dashboard">前往可视化看板 →</a>
+  </div>
+</div>
+
+<div class="card mt" id="tableCard" style="display:none">
+  <div class="card-h"><h5>明细预览（最多 50 条）</h5><a class="btn btn-sm" href="/history">查看全部并导出</a></div>
+  <div class="card-b" style="padding:0;overflow:auto"><div id="previewTable"></div></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+var picked = null;
+var drop = document.getElementById('drop');
+var fileInput = document.getElementById('file');
+drop.addEventListener('click', function () { fileInput.click(); });
+drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
+drop.addEventListener('drop', function (e) {
+  e.preventDefault(); drop.classList.remove('over');
+  if (e.dataTransfer.files.length) { picked = e.dataTransfer.files[0]; document.getElementById('fileName').textContent = '已选择：' + picked.name; }
+});
+fileInput.addEventListener('change', function () {
+  if (fileInput.files.length) { picked = fileInput.files[0]; document.getElementById('fileName').textContent = '已选择：' + picked.name; }
+});
+
+function animateProgress(done) {
+  var card = document.getElementById('progressCard');
+  card.style.display = 'block';
+  var i = 0;
+  var timer = setInterval(function () {
+    i = Math.min(92, i + 7);
+    document.getElementById('progressBar').style.width = i + '%';
+    document.getElementById('progressPct').textContent = i + '%';
+  }, 90);
+  return function () {
+    clearInterval(timer);
+    document.getElementById('progressBar').style.width = '100%';
+    document.getElementById('progressPct').textContent = '100%';
+    document.getElementById('progressText').textContent = done ? '分析完成，结果已写入数据库' : '分析结束';
+  };
+}
+
+function showResult(r) {
+  document.getElementById('summarySub').textContent = r.batch_name + ' ｜ 批次 #' + r.batch_id;
+  var c = r.counts || {};
+  var items = [
+    ['本批总数', r.total, 'pri'],
+    ['正面', c['正面'] || 0, 'pos'],
+    ['中性', c['中性'] || 0, 'neu'],
+    ['负面', c['负面'] || 0, 'neg']
+  ];
+  document.getElementById('summaryStats').innerHTML = items.map(function (x) {
+    return '<div class="card stat ' + x[2] + '"><div class="label">' + x[0] + '</div><div class="value">' + x[1] + '</div><div class="foot">平均置信度 ' + (r.avg_confidence * 100).toFixed(1) + '%</div></div>';
+  }).join('');
+  document.getElementById('summaryCard').style.display = 'block';
+
+  var rows = r.preview || [];
+  var html = '<table class="tbl"><thead><tr><th>#</th><th>评论内容</th><th>倾向</th><th>正向分</th><th>置信度</th><th>关键词</th></tr></thead><tbody>';
+  rows.forEach(function (x, i) {
+    var kw = (x.keywords || []).slice(0, 3).map(function (p) { return p[0]; }).join('、');
+    html += '<tr><td>' + (i + 1) + '</td><td class="clip">' + SR.esc(x.text) + '</td><td>' + SR.badge(x.sentiment) +
+      '</td><td>' + Number(x.score).toFixed(3) + '</td><td>' + SR.pct(x.confidence) + '</td><td class="small muted">' + SR.esc(kw) + '</td></tr>';
+  });
+  document.getElementById('previewTable').innerHTML = html + '</tbody></table>';
+  document.getElementById('tableCard').style.display = 'block';
+}
+
+async function submitUpload() {
+  if (!picked && !fileInput.files.length) { SR.toast('请先选择文件', 'err'); return; }
+  var f = picked || fileInput.files[0];
+  var fd = new FormData();
+  fd.append('file', f);
+  fd.append('batch_name', document.getElementById('batchName').value);
+  var btn = document.getElementById('uploadBtn');
+  var finish = animateProgress(true);
+  SR.loading(btn, true, '分析中…');
+  try {
+    var r = await SR.api('/api/batch', { method: 'POST', form: fd });
+    finish(); showResult(r.data);
+    SR.toast('已完成 ' + r.data.total + ' 条评论分析', 'ok');
+  } catch (e) { finish(); SR.toast(e.message, 'err'); }
+  finally { SR.loading(btn, false); }
+}
+
+async function submitPaste() {
+  var text = document.getElementById('paste').value.trim();
+  if (!text) { SR.toast('请粘贴至少一条评论', 'err'); return; }
+  var btn = document.getElementById('pasteBtn');
+  var finish = animateProgress(true);
+  SR.loading(btn, true, '分析中…');
+  try {
+    var r = await SR.api('/api/batch', { method: 'POST', json: {
+      texts: text.split('\n').map(function (x) { return x.trim(); }).filter(Boolean),
+      batch_name: document.getElementById('pasteName').value || '粘贴文本批次'
+    }});
+    finish(); showResult(r.data);
+    SR.toast('已完成 ' + r.data.total + ' 条评论分析', 'ok');
+  } catch (e) { finish(); SR.toast(e.message, 'err'); }
+  finally { SR.loading(btn, false); }
+}
+</script>
+{% endblock %}
